@@ -7,7 +7,7 @@ import {
     FiGrid, FiTag, FiShoppingBag, FiRepeat, FiTruck, FiPackage,
     FiShoppingCart, FiFileText, FiCoffee, FiLayers, FiDollarSign,
     FiSliders, FiChevronDown, FiLogOut, FiBell, FiUser, FiUsers,
-    FiMenu, FiX, FiSettings, FiPlusCircle
+    FiMenu, FiX, FiSettings, FiPlusCircle, FiPercent, FiList, FiClipboard
 } from "react-icons/fi";
 import logo from '../../public/logo.png';
 import ButtonNavbar from "../components/ButtonNavbar";
@@ -144,8 +144,10 @@ export const MainLayout = () => {
             icon: <FiShoppingCart className="text-lg" />,
             children: [
                 { name: "POS Sale", path: "/sale", icon: <FiShoppingCart className="text-sm" /> },
+                { name: "Orders", path: "/order", icon: <FiClipboard className="text-sm" /> },
+                { name: "Order Detail", path: "/order-detail", icon: <FiList className="text-sm" /> },
                 { name: "Customers", path: "/customers", icon: <FiUsers className="text-sm" /> },
-                { name: "Discound", path: "/discound", icon: <FiUsers className="text-sm" /> },
+                { name: "Discound", path: "/discound", icon: <FiPercent className="text-sm" /> },
             ]
         },
         {

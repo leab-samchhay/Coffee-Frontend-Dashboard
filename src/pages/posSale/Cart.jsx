@@ -21,6 +21,8 @@ import {  FiPlus, FiMinus, FiArrowRight } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
 
 import { FiCheck, FiArrowLeft, FiDollarSign, FiCreditCard } from "react-icons/fi";
+import PaymentABA from '../../service/PaymentABA';
+import { QRCodeCanvas } from "qrcode.react";
 
 const IMAGE_BASE_URL = "http://127.0.0.1:8000/storage/";
 
@@ -50,6 +52,10 @@ export default function CartSidebar({ onCheckout }) {
     const [selectedExchangeId, setSelectedExchangeId] = useState("");
     const [orderNumber, setOrderNumber] = useState("");
     const [cashReceived, setCashReceived] = useState("");
+
+    const [qrData, setQrData] = useState(null);
+    const [isGeneratingQr, setIsGeneratingQr] = useState(false);
+    const [qrError, setQrError] = useState("");
     
 
     const [form,setForm] = useState({
@@ -282,76 +288,41 @@ export default function CartSidebar({ onCheckout }) {
         setForm((pre) => ({...pre,[name] : value}));
     }
 
-    const fieldCls =
-    "w-full rounded-xl border border-slate-200 bg-white py-2.5 px-3.5 text-sm text-slate-800 shadow-sm transition-all hover:border-emerald-300 focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10";
+    const fieldCls ="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-3.5 text-sm text-slate-800 shadow-sm transition-all hover:border-emerald-300 focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10";
     const labelCls = "text-[11px] font-semibold uppercase tracking-wider text-slate-500";
 
     const currentStep = PaymentSuccess ? 3 : payment ? 2 : 1;
     const stepLabels = ["Order", "Payment", "Done"];
 
-    // --- State បន្ថែមសម្រាប់ ABA PayWay ---
-    const [qrData, setQrData] = useState(null);
-    const [isGeneratingQr, setIsGeneratingQr] = useState(false);
-    const [isCheckingPayment, setIsCheckingPayment] = useState(false);
+    const handleGenerateQR = async () => {
+        if(!grandTotal || Number(grandTotal) <= 0) return;
 
-    // មុខងារសម្រាប់ហៅ API បង្កើត QR ពី Laravel Backend
-    const generateAbaQr = async () => {
-        try {
-            setIsGeneratingQr(true);
-            // ជំនួສ URL តាម API Route របស់អ្នក (ឧទាហរណ៍ /api/aba/create-qr)
-            const response = await axios.post('/api/aba/create-qr', {
-                amount: grandTotal,
-                fine_id: 1 
-            });
+        setIsGeneratingQr(true);
+        setQrError("");
+        setQrData(null);
 
-            if (response.data.status === 'success') {
-                setQrData(response.data.data);
-                // ចាប់ផ្តើមឆែកស្ថានភាពបង់ប្រាក់ស្វ័យប្រវត្តិរៀងរាល់ 3 វិនាទី
-                startCheckingTransaction(response.data.data.tran_id);
-            }
-        } catch (error) {
-            console.error('Error generating ABA QR:', error);
-            setErrMessage({ message: 'មិនអាចបង្កើត QR Code បានទេ សូមព្យាយាមម្ដងទៀត។' });
+        try{
+            const data = await PaymentABA.createPayment({amount : Number(grandTotal).toFixed(2)});
+            const result = data?.data || data;
+            setQrData(result);
+        }catch (error) {
+            console.error("Generate QR error:", error);
+            setQrError(error?.message || "មិនអាចបង្កើត QR បានទេ");
         } finally {
             setIsGeneratingQr(false);
         }
-    };
+    }
 
-    // មុខងារសម្រាប់ឆែកស្ថានភាពបង់ប្រាក់ជាមួយ Backend ជារៀងរាល់ 3 វិនាទី
-    const startCheckingTransaction = (tranId) => {
-        setIsCheckingPayment(true);
-        const interval = setInterval(async () => {
-            try {
-                const response = await axios.post('/api/aba/check-transaction', {
-                    tran_id: tranId
-                });
-
-                // ផ្អែកលើ Controller របស់អ្នក: status 0 គឺជោគជ័យ (Approved)
-                if (response.data.status === 0 || response.data.status === 'success') {
-                    clearInterval(interval);
-                    setIsCheckingPayment(false);
-                    setPayment(false);
-                    dispatch(clearCart());
-                    setPaymentSuccess(true);
-                    setTimeout(() => {
-                        setPaymentSuccess(false);
-                        setIsCheckoutOpen(false);
-                    }, 1500);
-                }
-            } catch (error) {
-                console.error('Checking transaction error:', error);
-            }
-        }, 3000);
-
-        return () => clearInterval(interval);
-    };
-
-    // ហៅបង្កើត QR ស្វ័យប្រវត្តិ នៅពេលចូលដល់ Step 2 ហើយជ្រើសរើស Bank-Payment
     useEffect(() => {
-        if (payment && form.payment_methord === "Bank-Payment") {
-            generateAbaQr();
+        if (form.payment_methord === "Bank-Payment") {
+            handleGenerateQR();
+        } else {
+            setQrData(null);
+            setQrError("");
         }
-    }, [payment, form.payment_methord]);
+    }, [form.payment_methord, grandTotal]);
+
+    
 
     return (
         <aside className="flex h-full w-full flex-col border-l border-slate-200 bg-white font-sans select-none">
@@ -888,102 +859,161 @@ export default function CartSidebar({ onCheckout }) {
                                                 className="flex min-h-0 flex-1 flex-col"
                                             >
                                                 <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5">
-                                                    {/* Total due card */}
-                                                    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-700 to-teal-600 p-5 text-white shadow-lg shadow-emerald-700/20">
-                                                        <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/10" />
-                                                        <div className="relative flex items-center justify-between">
-                                                            <span className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
-                                                                ទឹកប្រាក់សរុបត្រូវបង់
-                                                            </span>
-                                                            <span className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
-                                                                {form.payment_methord === "Cash" ? <FiDollarSign size={12} /> : <FiCreditCard size={12} />}
-                                                                {form.payment_methord === "Cash" ? "Cash" : "Bank"}
-                                                            </span>
-                                                        </div>
-                                                        <p className="relative mt-2 text-4xl font-extrabold tracking-tight">${grandTotal.toFixed(2)}</p>
-                                                        <div className="relative mt-3 flex items-center justify-between border-t border-dashed border-white/30 pt-3">
-                                                            <span className="text-xs text-emerald-100">KHR (៛)</span>
-                                                            <span className="text-lg font-bold">៛ {grandTotalKHR.toLocaleString()}</span>
-                                                        </div>
-                                                    </div>
-
+                                                    
                                                     {form.payment_methord === "Cash" ? (
-                                    <div className="space-y-3.5">
-                                        {/* កូដចាស់សម្រាប់ Cash របស់អ្នក */}
-                                        <div className="space-y-1.5">
-                                            <label className={labelCls}>ប្រាក់ទទួល (Cash Received USD)</label>
-                                            {errMessage?.message && (
-                                                <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 ring-1 ring-red-100">
-                                                    {errMessage.message}
-                                                </motion.div>
-                                            )}
-                                            <div className="relative">
-                                                <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-lg font-bold text-slate-400">$</span>
-                                                <input
-                                                    type="number"
-                                                    step="0.01"
-                                                    name="paid_amount"
-                                                    min={grandTotal}
-                                                    value={form.paid_amount}
-                                                    onChange={handleOnchange}
-                                                    placeholder={grandTotal.toFixed(2)}
-                                                    className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-9 pr-3.5 text-lg font-bold text-slate-800 shadow-sm transition-all hover:border-emerald-300 focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10"
-                                                />
-                                            </div>
+                                                        <div>
 
-                                            <div className="flex flex-wrap gap-2 pt-1">
-                                                {[grandTotal, 5, 10, 20, 50].map((amt, i) => (
-                                                    <motion.button
-                                                        key={i}
-                                                        type="button"
-                                                        whileTap={{ scale: 0.92 }}
-                                                        onClick={() => handleOnchange({ target: { name: "paid_amount", value: Number(amt).toFixed(2) } })}
-                                                        className="cursor-pointer rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100 transition-colors hover:bg-emerald-100"
-                                                    >
-                                                        {i === 0 ? "Exact" : `$${amt}`}
-                                                    </motion.button>
-                                                ))}
-                                            </div>
-                                        </div>
+                                                            {/* Total due card */}
+                                                            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-700 to-teal-600 p-5 text-white shadow-lg shadow-emerald-700/20">
+                                                                <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/10" />
+                                                                <div className="relative flex items-center justify-between">
+                                                                    <span className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
+                                                                        ទឹកប្រាក់សរុបត្រូវបង់
+                                                                    </span>
+                                                                    <span className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                                                                        {form.payment_methord === "Cash" ? <FiDollarSign size={12} /> : <FiCreditCard size={12} />}
+                                                                        {form.payment_methord === "Cash" ? "Cash" : "Bank"}
+                                                                    </span>
+                                                                </div>
+                                                                <p className="relative mt-2 text-4xl font-extrabold tracking-tight">${grandTotal.toFixed(2)}</p>
+                                                                <div className="relative mt-3 flex items-center justify-between border-t border-dashed border-white/30 pt-3">
+                                                                    <span className="text-xs text-emerald-100">KHR (៛)</span>
+                                                                    <span className="text-lg font-bold">៛ {grandTotalKHR.toLocaleString()}</span>
+                                                                </div>
+                                                            </div>
 
-                                        <div className="flex items-center justify-between rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
-                                            <span className="text-sm font-semibold text-slate-600">ប្រាក់អាប់ (Change)</span>
-                                            <div className="text-right leading-tight">
-                                                <p className="text-2xl font-extrabold text-emerald-700">${changeAmount.toFixed(2)}</p>
-                                                <p className="text-sm font-semibold text-slate-500">
-                                                    {Math.round(changeAmount * exchangeRate).toLocaleString()} ៛
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    /* 👉 កន្លែងបង្ហាញ QR Code សម្រាប់ Bank-Payment (ABA KHQR) */
-                                    <div className="flex flex-col items-center justify-center space-y-3 rounded-2xl bg-amber-50 p-5 text-center ring-1 ring-amber-100">
-                                        <FiCreditCard size={24} className="text-amber-500" />
-                                        <p className="text-xs leading-relaxed text-amber-900">
-                                            សូមស្កេន KHQR ខាងក្រោមដើម្បីបង់ប្រាក់ចំនួន{" "}
-                                            <strong className="text-sm text-amber-950">${grandTotal.toFixed(2)}</strong>
-                                        </p>
+                                                            <div className="space-y-3.5">
+                                                                <div className="space-y-1.5">
+                                                                    <label className={labelCls}>ប្រាក់ទទួល (Cash Received USD)</label>
+                                                                    {errMessage?.message && (
+                                                                        <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 ring-1 ring-red-100">
+                                                                            {errMessage.message}
+                                                                        </motion.div>
+                                                                    )}
+                                                                    <div className="relative">
+                                                                        <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-lg font-bold text-slate-400">$</span>
+                                                                        <input
+                                                                            type="number"
+                                                                            step="0.01"
+                                                                            name="paid_amount"
+                                                                            min={grandTotal}
+                                                                            value={form.paid_amount}
+                                                                            onChange={handleOnchange}
+                                                                            placeholder={grandTotal.toFixed(2)}
+                                                                            className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-9 pr-3.5 text-lg font-bold text-slate-800 shadow-sm transition-all hover:border-emerald-300 focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10"
+                                                                        />
+                                                                    </div>
 
-                                        {isGeneratingQr ? (
-                                            <div className="py-10 text-sm font-medium text-slate-500 animate-pulse">កំពុងបង្កើត KHQR...</div>
-                                        ) : qrData ? (
-                                            <div className="flex flex-col items-center bg-white p-4 rounded-2xl shadow-sm space-y-2">
-                                                {/* បញ្ជាក់៖ អ្នកត្រូវដំឡើង npm install qrcode.react និង import QRCodeCanvas មកប្រើប្រាស់ */}
-                                                {/* <QRCodeCanvas value={qrData.qr_string} size={180} /> */}
-                                                
-                                                {/* បើមិនទាន់តំឡើងไลบรារี QR Code អាចបង្ហាញ String បណ្តោះអាសន្នសិន */}
-                                                <div className="bg-slate-100 p-3 rounded-lg text-[10px] font-mono text-slate-600 break-all max-w-[220px] max-h-[80px] overflow-y-auto">
-                                                    {qrData.qr_string}
-                                                </div>
+                                                                    <div className="flex flex-wrap gap-2 pt-1">
+                                                                        {[grandTotal, 5, 10, 20, 50].map((amt, i) => (
+                                                                            <motion.button
+                                                                                key={i}
+                                                                                type="button"
+                                                                                whileTap={{ scale: 0.92 }}
+                                                                                onClick={() => handleOnchange({ target: { name: "paid_amount", value: Number(amt).toFixed(2) } })}
+                                                                                className="cursor-pointer rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100 transition-colors hover:bg-emerald-100"
+                                                                            >
+                                                                                {i === 0 ? "Exact" : `$${amt}`}
+                                                                            </motion.button>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
 
-                                                <p className="text-xs font-bold text-emerald-600 animate-pulse pt-2">
-                                                    ⏳ កំពុងរង់ចាំការស្កេនទូទាត់...
-                                                </p>
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                )}
+                                                                <div className="flex items-center justify-between rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                                                                    <span className="text-sm font-semibold text-slate-600">ប្រាក់អាប់ (Change)</span>
+                                                                    <div className="text-right leading-tight">
+                                                                        <p className="text-2xl font-extrabold text-emerald-700">${changeAmount.toFixed(2)}</p>
+                                                                        <p className="text-sm font-semibold text-slate-500">
+                                                                            {Math.round(changeAmount * exchangeRate).toLocaleString()} ៛
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    ) : (
+                                                        /* 👉 កន្លែងបង្ហាញ QR Code សម្រាប់ Bank-Payment (ABA KHQR) */
+                                                        <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-gradient-to-b from-slate-50 via-white to-emerald-50/40 shadow-lg shadow-slate-900/5">
+                                                            {/* Modern Top Banner */}
+                                                            <div className="flex items-center justify-between border-b border-slate-200/70 bg-white/90 px-4 py-3 backdrop-blur-xs">
+                                                                <div className="flex items-center gap-2.5">
+                                                                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-sm shadow-emerald-600/25">
+                                                                        <FiCreditCard size={18} />
+                                                                    </span>
+                                                                    <div className="text-left">
+                                                                        <p className="text-xs font-bold tracking-wide text-slate-800">ABA KHQR</p>
+                                                                        <p className="text-[11px] font-medium text-slate-400">Scan with mobile banking</p>
+                                                                    </div>
+                                                                </div>
+
+                                                                <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-extrabold text-emerald-700 ring-1 ring-emerald-200/80">
+                                                                    ${Number(grandTotal).toFixed(2)}
+                                                                </span>
+                                                            </div>
+
+                                                            {/* Body Content */}
+                                                            <div className="flex flex-col items-center justify-center px-5 py-6 text-center">
+
+                                                                {isGeneratingQr ? (
+                                                                    <div className="flex w-full max-w-[230px] flex-col items-center justify-center space-y-3 rounded-2xl border border-dashed border-emerald-200 bg-white/80 py-10">
+                                                                        <div className="h-8 w-8 rounded-full border-2 border-emerald-200 border-t-emerald-600 animate-spin" />
+                                                                        <p className="text-xs font-semibold text-slate-500 animate-pulse">
+                                                                            កំពុងបង្កើត KHQR...
+                                                                        </p>
+                                                                    </div>
+                                                                ) : qrError ? (
+                                                                    <div className="w-full max-w-[260px] space-y-3 rounded-2xl border border-rose-200 bg-rose-50/80 p-4">
+                                                                        <p className="text-xs font-semibold text-rose-600">{qrError}</p>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={handleGenerateQR}
+                                                                            className="inline-flex cursor-pointer items-center justify-center rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm shadow-rose-600/25 transition-all hover:bg-rose-700 active:scale-95"
+                                                                        >
+                                                                            ព្យាយាមម្ដងទៀត
+                                                                        </button>
+                                                                    </div>
+                                                                ) : qrData ? (
+                                                                    <div className="flex w-full max-w-[250px] flex-col items-center space-y-3.5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-md shadow-slate-900/5">
+                                                                        {/* QR Frame */}
+                                                                        <div className="relative rounded-2xl bg-gradient-to-br from-emerald-500/10 via-transparent to-teal-500/10 p-2.5 ring-1 ring-slate-200/80">
+                                                                            {qrData.qr_image ? (
+                                                                                <img
+                                                                                    src={qrData.qr_image}
+                                                                                    alt="KHQR Code"
+                                                                                    className="h-44 w-44 rounded-xl object-contain"
+                                                                                />
+                                                                            ) : qrData.qr_string ? (
+                                                                                <div className="overflow-hidden rounded-xl bg-white p-1.5">
+                                                                                    <QRCodeCanvas
+                                                                                        value={qrData.qr_string}
+                                                                                        size={176}
+                                                                                        level="M"
+                                                                                        includeMargin={true}
+                                                                                    />
+                                                                                </div>
+                                                                            ) : null}
+                                                                        </div>
+
+                                                                        {/* Waiting Status Pill */}
+                                                                        <div className="flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 ring-1 ring-emerald-200/70">
+                                                                            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
+                                                                            <span className="text-[11px] font-bold text-emerald-700">
+                                                                                កំពុងរង់ចាំការស្កេនទូទាត់...
+                                                                            </span>
+                                                                        </div>
+
+                                                                        {/* Regenerate Button */}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={handleGenerateQR}
+                                                                            className="w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 transition-all hover:border-emerald-300 hover:bg-emerald-50/60 hover:text-emerald-700 active:scale-[0.98]"
+                                                                        >
+                                                                            បង្កើត QR ថ្មី
+                                                                        </button>
+                                                                    </div>
+                                                                ) : null}
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
 
                                                 <div className="flex shrink-0 items-center gap-3 border-t border-slate-100 bg-white px-5 py-4">

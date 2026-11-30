@@ -26,6 +26,10 @@ import Login from './pages/Auth/Login.jsx';
 import ProtectedRoute from './components/ProtectedRoute';
 import DiscoundList from './pages/discoundPage/DiscoundList.jsx';
 import DiscoundForm from './pages/discoundPage/DiscoundForm.jsx';
+import OrdersList from './pages/orders/OrdersList.jsx';
+import OrdersForm from './pages/orders/OrdersForm.jsx';
+import OrderDetailList from './pages/orderDetail/OrderDetailList.jsx';
+import OrderDetailForm from './pages/orderDetail/OrderDetailForm.jsx';
 
 function App() {
   return (
@@ -83,6 +87,15 @@ function App() {
             <Route path='/customers' element={<CustomerList/>} />
             <Route path='/customers/create' element={<CustomerForm/>} />
             <Route path='/customers/edit/:id' element={<CustomerForm/>} />
+
+            <Route path='/order' element={<OrdersList/>} />
+            <Route path='/order/create' element={<OrdersForm/>} />
+            <Route path='/order/edit/:id' element={<OrdersForm/>} />
+
+            <Route path='/order-detail' element={<OrderDetailList/>} />
+            <Route path='/order-detail/create' element={<OrderDetailForm/>} />
+            <Route path='/order-detail/edit/:id' element={<OrderDetailForm/>} />
+            
           </Route>
 
           <Route path='/sale' element={<Sale/>} />

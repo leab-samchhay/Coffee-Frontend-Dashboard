@@ -1,20 +1,20 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { MdClear } from "react-icons/md";
-import { IoSearchOutline, IoChevronBack, IoChevronForward } from "react-icons/io5";
-import { FiGrid, FiCoffee } from "react-icons/fi";
+import { useDispatch } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { MdClear } from 'react-icons/md';
+import { IoSearchOutline, IoChevronBack, IoChevronForward } from 'react-icons/io5';
+import { FiGrid, FiCoffee, FiX, FiMinus, FiPlus, FiShoppingCart } from 'react-icons/fi';
+import { TiArrowBackOutline } from 'react-icons/ti';
+
 import { CategoryService } from '../../service/CategoryService';
 import { CoffeeService } from '../../service/CoffeeService';
-import { useDispatch } from 'react-redux';
 import { addToCart } from '../../stores/cartSlice';
 import Cart from './Cart';
-import { motion, AnimatePresence } from "framer-motion";
-import { TiArrowBackOutline } from "react-icons/ti";
-import {  FiX, FiMinus, FiPlus, FiShoppingCart, FiCheck } from "react-icons/fi";
-import { useNavigate } from 'react-router-dom';
 
 const SUGAR_OPTIONS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-const IMAGE_BASE_URL = "http://127.0.0.1:8000/storage/";
+const IMAGE_BASE_URL = 'http://127.0.0.1:8000/storage/';
 
 const Sale = () => {
     const dispatch = useDispatch();
@@ -37,12 +37,15 @@ const Sale = () => {
     const [quantity, setQuantity] = useState(1);
     const [selectedSugar, setSelectedSugar] = useState(100);
 
+    // Responsive Cart Drawer State
+    const [cartOpen, setCartOpen] = useState(false);
+
     // Refs
     const observer = useRef(null);
     const categoryContainerRef = useRef(null);
     const isFetchingRef = useRef(false);
 
-    // --- Price Helper ---
+    // --- Helpers ---
     const getCoffeeDisplayPrice = (coffee) => {
         if (coffee.variants && coffee.variants.length > 0) {
             const prices = coffee.variants
@@ -58,29 +61,43 @@ const Sale = () => {
         return coffee.price ? `$${Number(coffee.price).toFixed(2)}` : '$0.00';
     };
 
-    // --- មុខងារពិនិត្យមើលថាតើ Variant មួយអស់គ្រឿងផ្សំ (qty_stock <= min_stock) ឬទេ ---
+    // ពិនិត្យមើលថាតើ Variant មួយអស់គ្រឿងផ្សំ (qty_stock <= min_stock) ឬទេ
     const isVariantOutOfStock = (variant) => {
         const ingredients = variant?.coffee_ingredients || variant?.coffeeIngredients || [];
         if (!ingredients || ingredients.length === 0) return false;
 
-        // បើមានគ្រឿងផ្សំណាមួយដែល qty_stock <= min_stock ឬ qty_stock <= 0
         return ingredients.some((ci) => {
             const ing = ci.ingredient;
             if (!ing) return false;
             const currentStock = Number(ing.qty_stock) || 0;
-            const minStock = (ing.min_stock !== null && ing.min_stock !== undefined) ? Number(ing.min_stock) : 0;
+            const minStock = (ing.min_stock !== null && ing.min_stock !== undefined)
+                ? Number(ing.min_stock)
+                : 0;
 
             return currentStock <= 0 || currentStock <= minStock;
         });
     };
 
-    // --- មុខងារពិនិត្យមើលថាតើ Product កាហ្វេទាំងមូលអស់ស្តុកឬទេ ---
+    // ពិនិត្យមើលថាតើ Product កាហ្វេទាំងមូលអស់ស្តុកឬទេ
     const isProductOutOfStock = (coffee) => {
         const variants = coffee?.variants || [];
         if (variants.length === 0) return false;
 
-        // ប្រសិនបើគ្រប់ Variants ទាំងអស់សុទ្ធតែអស់គ្រឿងផ្សំ នោះផលិតផលទាំងមូលគឺ Out of Stock
         return variants.every((v) => isVariantOutOfStock(v));
+    };
+
+    // យកភាគរយបញ្ចុះតម្លៃឲ្យដូចគ្នាទាំង Card, Modal និង Cart
+    const getProductDiscountPct = (product) => {
+        if (!product) return 0;
+
+        const isDiscountValid = product?.discound?.end_date
+            ? new Date(product.discound.end_date) >= new Date()
+            : true;
+
+        if (!isDiscountValid) return 0;
+
+        const pct = product?.discound?.qty_percent ?? product?.discound_item ?? 0;
+        return Number(pct) || 0;
     };
 
     // --- Modal Handlers ---
@@ -112,18 +129,13 @@ const Sale = () => {
         const unitPrice = variant ? Number(variant.price || 0) : Number(selectedProduct.price || 0);
         const currentQty = Math.max(1, Number(quantity) || 1);
 
-        const discountPercentage = Number(selectedProduct.discound_item || 0);
+        const discountPercentage = getProductDiscountPct(selectedProduct);
         const taxPercentage = Number(selectedProduct.tax_item || 0);
 
         const itemTotal = unitPrice * currentQty;
-        // គណនាទឹកប្រាក់បញ្ចុះតម្លៃ (Discount Amount)
         const discountAmount = (itemTotal * discountPercentage) / 100;
         const afterDiscount = itemTotal - discountAmount;
-
-        // គណនាពន្ធ (Tax Amount) ផ្អែកលើតម្លៃក្រោយបញ្ចុះតម្លៃ
         const taxAmount = (afterDiscount * taxPercentage) / 100;
-
-        // ទឹកប្រាក់សរុបចុងក្រោយ
         const finalSubTotal = Number((afterDiscount + taxAmount).toFixed(2));
 
         const cartItem = {
@@ -146,14 +158,15 @@ const Sale = () => {
             SubTotal: finalSubTotal,
         };
 
-        console.log("Variant ID ដែលបានរើស:", cartItem.CoffeeVariantId);
-        console.log("ទិន្នន័យ Cart Item ទាំងមូល:", cartItem);
-
         dispatch(addToCart(cartItem));
         closeModal();
     };
 
-    // --- Category Scroll ---
+    // --- Search & Category Handlers ---
+    const handleClearSearch = () => {
+        setSearchTerm('');
+    };
+
     const scrollCategoryLeft = () => {
         if (categoryContainerRef.current) {
             categoryContainerRef.current.scrollBy({ left: -200, behavior: 'smooth' });
@@ -166,7 +179,7 @@ const Sale = () => {
         }
     };
 
-    // --- API Calls ---
+    // --- API Calls & Infinite Scroll ---
     const fetchCoffee = async (page = 1, searchVal = searchTerm, isReset = false, catId = selectedCategoryId) => {
         if (isFetchingRef.current) return;
         isFetchingRef.current = true;
@@ -193,7 +206,7 @@ const Sale = () => {
             setHasMore(page < lastPage && newItems.length > 0);
             setCurrentPage(page);
         } catch (error) {
-            console.error("Error fetching coffee data:", error);
+            console.error('Error fetching coffee data:', error);
         } finally {
             setLoading(false);
             setLoadingMore(false);
@@ -201,7 +214,6 @@ const Sale = () => {
         }
     };
 
-    // Infinite Scroll Intersection Callback
     const lastElementRef = useCallback(
         (node) => {
             if (loading || loadingMore) return;
@@ -219,22 +231,6 @@ const Sale = () => {
         [loading, loadingMore, hasMore, currentPage, searchTerm, selectedCategoryId]
     );
 
-    const handleClearSearch = () => {
-        setSearchTerm('');
-    };
-
-    // Lock body scroll when modal is open
-    useEffect(() => {
-        if (modal) {
-            document.body.style.overflow = 'hidden';
-        } else {
-            document.body.style.overflow = '';
-        }
-        return () => {
-            document.body.style.overflow = '';
-        };
-    }, [modal]);
-
     // --- Effects ---
     useEffect(() => {
         let isMounted = true;
@@ -246,7 +242,7 @@ const Sale = () => {
                     setCategory(list);
                 }
             } catch (err) {
-                console.error("Error fetching categories:", err);
+                console.error('Error fetching categories:', err);
             }
         };
 
@@ -265,38 +261,33 @@ const Sale = () => {
         return () => clearTimeout(delayTimer);
     }, [searchTerm, selectedCategoryId]);
 
-    // Current price calculation for modal (including item discount and tax)
+    useEffect(() => {
+        document.body.style.overflow = modal || cartOpen ? 'hidden' : '';
+        return () => {
+            document.body.style.overflow = '';
+        };
+    }, [modal, cartOpen]);
+
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.key === 'Escape') setCartOpen(false);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
+
+    // --- Derived Modal Price Calculation ---
     const modalUnitPrice = selectedVariant
         ? Number(selectedVariant.price || 0)
         : Number(selectedProduct?.price || 0);
-        
-    const isDiscountValid = selectedProduct?.discound?.end_date 
-        ? new Date(selectedProduct.discound.end_date) >= new Date()
-        : true; // បើគ្មានដាក់ថ្ងៃផុតកំណត់ទេ ចាត់ទុកថាប្រើបានជានិច្ច
 
-    const modalDiscountPct = isDiscountValid ? Number(selectedProduct?.discound_item || 0) : 0;
+    const modalDiscountPct = getProductDiscountPct(selectedProduct);
     const modalTaxPct = Number(selectedProduct?.tax_item || 0);
     const modalRawTotal = modalUnitPrice * quantity;
     const modalDiscAmt = (modalRawTotal * modalDiscountPct) / 100;
     const modalAfterDisc = modalRawTotal - modalDiscAmt;
     const modalTaxAmt = (modalAfterDisc * modalTaxPct) / 100;
     const modalFinalTotal = Number((modalAfterDisc + modalTaxAmt).toFixed(2));
-
-    // ===================For Responsive 
-    const [cartOpen, setCartOpen] = useState(false);
-
-    // Lock background scroll while the drawer is open on mobile
-    useEffect(() => {
-        document.body.style.overflow = cartOpen ? "hidden" : "";
-        return () => { document.body.style.overflow = ""; };
-    }, [cartOpen]);
-
-    // Optional: close the drawer with Escape
-    useEffect(() => {
-        const onKey = (e) => e.key === "Escape" && setCartOpen(false);
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, []);
 
     return (
         <div className="min-h-dvh bg-slate-50 font-sans">
@@ -305,13 +296,12 @@ const Sale = () => {
                 <div className="flex-1 min-w-0 bg-white lg:border-r lg:border-slate-200">
                     {/* Sticky Header: Search Bar & Categories */}
                     <div className="sticky top-0 z-10 bg-white border-b border-slate-200 shadow-xs">
-
                         {/* 1. Search Bar Row */}
                         <div className="w-full p-3 sm:p-4">
                             <div className="group relative flex items-center gap-2">
-                                <div className='z-90'>
+                                <div className="z-90">
                                     <div
-                                        onClick={() => navigate("/")}
+                                        onClick={() => navigate('/')}
                                         className="cursor-pointer bg-green-700 px-4 py-2 flex gap-2 items-center rounded-sm text-white font-medium hover:scale-110 duration-400"
                                     >
                                         <span className="text-lg"><TiArrowBackOutline /></span>
@@ -326,7 +316,6 @@ const Sale = () => {
                                         className="pointer-events-none absolute left-3.5 text-slate-400 transition-all duration-300 group-focus-within:text-emerald-600 group-focus-within:scale-110"
                                     />
 
-                                    {/* text-base on mobile prevents iOS zoom on focus */}
                                     <input
                                         type="text"
                                         value={searchTerm}
@@ -359,7 +348,6 @@ const Sale = () => {
 
                         {/* 2. Categories Row */}
                         <div className="px-3 sm:px-4 pb-3 flex items-center gap-2 sm:gap-2.5 w-full">
-                            {/* Scroll Left (hidden on mobile, swipe instead) */}
                             <motion.button
                                 type="button"
                                 onClick={scrollCategoryLeft}
@@ -382,18 +370,18 @@ const Sale = () => {
                                         onClick={() => setSelectedCategoryId(null)}
                                         whileHover={{ y: -2 }}
                                         whileTap={{ scale: 0.94 }}
-                                        transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                                        transition={{ type: 'spring', stiffness: 400, damping: 20 }}
                                         className={`group snap-start shrink-0 whitespace-nowrap flex items-center gap-2 sm:gap-2.5 h-11 sm:h-12 pl-1.5 pr-3.5 sm:pr-4 rounded-full cursor-pointer transition-all duration-300 ${
                                             selectedCategoryId === null
-                                                ? "bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-lg shadow-emerald-600/30"
-                                                : "bg-white border border-slate-200 text-slate-600 shadow-sm hover:border-emerald-300 hover:text-emerald-700 hover:shadow-md"
+                                                ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-lg shadow-emerald-600/30'
+                                                : 'bg-white border border-slate-200 text-slate-600 shadow-sm hover:border-emerald-300 hover:text-emerald-700 hover:shadow-md'
                                         }`}
                                     >
                                         <span
                                             className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full transition-colors duration-300 ${
                                                 selectedCategoryId === null
-                                                    ? "bg-white/20 text-white"
-                                                    : "bg-slate-100 text-slate-400 group-hover:bg-emerald-50 group-hover:text-emerald-600"
+                                                    ? 'bg-white/20 text-white'
+                                                    : 'bg-slate-100 text-slate-400 group-hover:bg-emerald-50 group-hover:text-emerald-600'
                                             }`}
                                         >
                                             <FiGrid size={16} />
@@ -411,31 +399,31 @@ const Sale = () => {
                                                 onClick={() => setSelectedCategoryId((prev) => (prev === item.id ? null : item.id))}
                                                 whileHover={{ y: -2 }}
                                                 whileTap={{ scale: 0.94 }}
-                                                transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                                                transition={{ type: 'spring', stiffness: 400, damping: 20 }}
                                                 className={`group snap-start shrink-0 whitespace-nowrap flex items-center gap-2 sm:gap-2.5 h-11 sm:h-12 pl-1.5 pr-3.5 sm:pr-4 rounded-full cursor-pointer transition-all duration-300 ${
                                                     isSelected
-                                                        ? "bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-lg shadow-emerald-600/30"
-                                                        : "bg-white border border-slate-200 text-slate-600 shadow-sm hover:border-emerald-300 hover:text-emerald-700 hover:shadow-md"
+                                                        ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-lg shadow-emerald-600/30'
+                                                        : 'bg-white border border-slate-200 text-slate-600 shadow-sm hover:border-emerald-300 hover:text-emerald-700 hover:shadow-md'
                                                 }`}
                                             >
                                                 <span
                                                     className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full overflow-hidden transition-colors duration-300 ${
-                                                        isSelected ? "bg-white/20" : "bg-slate-100 group-hover:bg-emerald-50"
+                                                        isSelected ? 'bg-white/20' : 'bg-slate-100 group-hover:bg-emerald-50'
                                                     }`}
                                                 >
                                                     {item.image ? (
                                                         <img
-                                                            src={item.image.startsWith("http") ? item.image : `${IMAGE_BASE_URL}${item.image}`}
+                                                            src={item.image.startsWith('http') ? item.image : `${IMAGE_BASE_URL}${item.image}`}
                                                             alt={item.name}
                                                             className="w-5 h-5 object-contain transition-transform duration-300 group-hover:scale-110"
                                                             onError={(e) => {
-                                                                e.currentTarget.style.display = "none";
+                                                                e.currentTarget.style.display = 'none';
                                                             }}
                                                         />
                                                     ) : (
                                                         <FiCoffee
                                                             size={16}
-                                                            className={isSelected ? "text-white" : "text-slate-400 group-hover:text-emerald-600"}
+                                                            className={isSelected ? 'text-white' : 'text-slate-400 group-hover:text-emerald-600'}
                                                         />
                                                     )}
                                                 </span>
@@ -449,7 +437,6 @@ const Sale = () => {
                                 <div className="pointer-events-none absolute inset-y-0 right-0 w-4 sm:w-6 bg-gradient-to-l from-white to-transparent" />
                             </div>
 
-                            {/* Scroll Right */}
                             <motion.button
                                 type="button"
                                 onClick={scrollCategoryRight}
@@ -463,7 +450,7 @@ const Sale = () => {
                         </div>
                     </div>
 
-                    {/* Products Grid (pb-28 on mobile leaves room for the floating cart button) */}
+                    {/* Products Grid */}
                     <div className="relative min-h-[400px] p-3 sm:p-4 pb-28 lg:pb-4">
                         {loading ? (
                             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4">
@@ -483,15 +470,13 @@ const Sale = () => {
                                 {coffeeData.map((item, index) => {
                                     const isLastItem = index === coffeeData.length - 1;
                                     const displayPrice = getCoffeeDisplayPrice(item);
-                                    
-                                    // 👉 ពិនិត្យថាតើផលិតផលនេះអស់ស្តុកឬទេ
                                     const isOutOfStock = isProductOutOfStock(item);
+                                    const cardDiscountPct = getProductDiscountPct(item);
 
                                     return (
                                         <motion.div
                                             key={`${item.id}-${index}`}
                                             ref={isLastItem ? lastElementRef : null}
-                                            // 👉 បើអស់ស្តុក មិនឱ្យបើក Modal ទិញឡើយ
                                             onClick={() => {
                                                 if (!isOutOfStock) {
                                                     openModal(item);
@@ -499,29 +484,32 @@ const Sale = () => {
                                             }}
                                             initial={{ opacity: 0, y: 24 }}
                                             animate={{ opacity: 1, y: 0 }}
-                                            transition={{ duration: 0.35, ease: "easeOut", delay: (index % 10) * 0.04 }}
+                                            transition={{ duration: 0.35, ease: 'easeOut', delay: (index % 10) * 0.04 }}
                                             whileHover={!isOutOfStock ? { y: -6 } : {}}
                                             whileTap={!isOutOfStock ? { scale: 0.97 } : {}}
-                                            // 👉 ប្ដូរ Style ទៅជាពណ៌ក្រហម និង cursor-not-allowed
                                             className={`group relative flex flex-col overflow-hidden rounded-2xl border p-2.5 sm:p-3 shadow-sm transition-all duration-300 ${
                                                 isOutOfStock
-                                                    ? "border-red-400 bg-red-50/50 cursor-not-allowed opacity-80"
-                                                    : "border-slate-200/80 bg-white hover:border-emerald-300 hover:shadow-xl hover:shadow-emerald-900/10 cursor-pointer"
+                                                    ? 'border-red-400 bg-red-50/50 cursor-not-allowed opacity-80'
+                                                    : 'border-slate-200/80 bg-white hover:border-emerald-300 hover:shadow-xl hover:shadow-emerald-900/10 cursor-pointer'
                                             }`}
                                         >
                                             {/* Image */}
-                                            <div className={`relative aspect-square w-full overflow-hidden rounded-xl mb-2.5 sm:mb-3 ${
-                                                isOutOfStock ? "bg-red-100/40" : "bg-gradient-to-br from-emerald-50 via-white to-teal-50"
-                                            }`}>
+                                            <div
+                                                className={`relative aspect-square w-full overflow-hidden rounded-xl mb-2.5 sm:mb-3 ${
+                                                    isOutOfStock ? 'bg-red-100/40' : 'bg-gradient-to-br from-emerald-50 via-white to-teal-50'
+                                                }`}
+                                            >
                                                 {item.image ? (
                                                     <img
-                                                        src={item.image.startsWith("http") ? item.image : `${IMAGE_BASE_URL}${item.image}`}
+                                                        src={item.image.startsWith('http') ? item.image : `${IMAGE_BASE_URL}${item.image}`}
                                                         alt={item.name}
                                                         loading="lazy"
                                                         className={`relative h-full w-full object-contain p-2 sm:p-3 drop-shadow-md transition-transform duration-500 ease-out ${
-                                                            isOutOfStock ? "grayscale-[60%]" : "group-hover:scale-110 group-hover:-rotate-3"
+                                                            isOutOfStock ? 'grayscale-[60%]' : 'group-hover:scale-110 group-hover:-rotate-3'
                                                         }`}
-                                                        onError={(e) => { e.currentTarget.style.display = "none"; }}
+                                                        onError={(e) => {
+                                                            e.currentTarget.style.display = 'none';
+                                                        }}
                                                     />
                                                 ) : (
                                                     <div className="relative flex h-full w-full flex-col items-center justify-center gap-1 text-slate-300">
@@ -530,16 +518,13 @@ const Sale = () => {
                                                     </div>
                                                 )}
 
-                                                {/* 👉 ស្លាកពណ៌ក្រហម (Out of Stock Badge) */}
                                                 {isOutOfStock ? (
                                                     <span className="absolute top-2 right-2 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md animate-pulse">
                                                         អស់ស្តុក
                                                     </span>
-                                                ) : item.discound && 
-                                                    item.discound_item > 0 && 
-                                                    (!item.discound.end_date || new Date(item.discound.end_date) >= new Date()) ? (
+                                                ) : cardDiscountPct > 0 ? (
                                                     <span className="absolute top-2 left-2 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-md shadow-rose-500/30">
-                                                        -{item.discound.qty_percent || item.discound_item}%
+                                                        -{cardDiscountPct}%
                                                     </span>
                                                 ) : null}
                                             </div>
@@ -548,7 +533,7 @@ const Sale = () => {
                                             <div className="flex flex-1 flex-col gap-2">
                                                 <h3
                                                     className={`truncate text-sm font-semibold transition-colors ${
-                                                        isOutOfStock ? "text-red-700" : "text-slate-800 group-hover:text-emerald-700"
+                                                        isOutOfStock ? 'text-red-700' : 'text-slate-800 group-hover:text-emerald-700'
                                                     }`}
                                                     title={item.name}
                                                 >
@@ -556,13 +541,14 @@ const Sale = () => {
                                                 </h3>
 
                                                 <div className="mt-auto flex items-center justify-between gap-1.5 sm:gap-2">
-                                                    <p className={`min-w-0 truncate rounded-full px-2 sm:px-2.5 py-1 text-xs font-bold ${
-                                                        isOutOfStock ? "bg-red-100 text-red-700" : "bg-emerald-50 text-emerald-700"
-                                                    }`}>
+                                                    <p
+                                                        className={`min-w-0 truncate rounded-full px-2 sm:px-2.5 py-1 text-xs font-bold ${
+                                                            isOutOfStock ? 'bg-red-100 text-red-700' : 'bg-emerald-50 text-emerald-700'
+                                                        }`}
+                                                    >
                                                         {displayPrice}
                                                     </p>
 
-                                                    {/* 👉 ប៊ូតុង (+) បើអស់ស្តុកនឹងប្រែជាពណ៌ប្រផេះ/ក្រហម និងមិនដំណើរការ */}
                                                     <motion.button
                                                         type="button"
                                                         aria-label={`Add ${item.name} to cart`}
@@ -573,8 +559,8 @@ const Sale = () => {
                                                         }}
                                                         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-md transition-all ${
                                                             isOutOfStock
-                                                                ? "bg-gray-300 text-gray-500 cursor-not-allowed shadow-none"
-                                                                : "bg-gradient-to-br from-emerald-600 to-teal-500 shadow-emerald-600/30 cursor-pointer hover:scale-110"
+                                                                ? 'bg-gray-300 text-gray-500 cursor-not-allowed shadow-none'
+                                                                : 'bg-gradient-to-br from-emerald-600 to-teal-500 shadow-emerald-600/30 cursor-pointer hover:scale-110'
                                                         }`}
                                                     >
                                                         <FiPlus size={18} />
@@ -604,7 +590,7 @@ const Sale = () => {
                     </div>
                 </div>
 
-                {/* Mobile/Tablet: cart drawer backdrop */}
+                {/* Mobile/Tablet: Cart Drawer Backdrop */}
                 <AnimatePresence>
                     {cartOpen && (
                         <motion.div
@@ -619,14 +605,13 @@ const Sale = () => {
                     )}
                 </AnimatePresence>
 
-                {/* Cart: drawer below lg | fixed sidebar on lg+ */}
+                {/* Cart: Drawer below lg | Fixed sidebar on lg+ */}
                 <aside
                     className={`fixed inset-y-0 right-0 z-50 flex h-dvh w-full max-w-[400px] flex-col bg-white shadow-2xl
                                 transition-transform duration-300 ease-out
-                                ${cartOpen ? "translate-x-0" : "translate-x-full"}
+                                ${cartOpen ? 'translate-x-0' : 'translate-x-full'}
                                 lg:sticky lg:top-0 lg:z-auto lg:w-[360px] xl:w-[400px] lg:max-w-none lg:shrink-0 lg:translate-x-0 lg:shadow-none`}
                 >
-                    {/* Close bar (only below lg) */}
                     <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3 lg:hidden">
                         <span className="flex items-center gap-2 text-sm font-bold text-slate-800">
                             <FiShoppingCart size={16} className="text-emerald-600" />
@@ -647,7 +632,7 @@ const Sale = () => {
                     </div>
                 </aside>
 
-                {/* Floating cart button (only below lg) */}
+                {/* Floating Cart Button (only below lg) */}
                 <AnimatePresence>
                     {!cartOpen && (
                         <motion.button
@@ -686,10 +671,10 @@ const Sale = () => {
                                 initial={{ opacity: 0, y: 60, scale: 0.96 }}
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: 40, scale: 0.97 }}
-                                transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                                transition={{ type: 'spring', stiffness: 380, damping: 32 }}
                                 className="flex max-h-[92dvh] w-full sm:max-w-md flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl"
                             >
-                                {/* Hero header */}
+                                {/* Hero Header */}
                                 <div className="relative shrink-0 bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500 px-4 sm:px-5 pb-4 sm:pb-5 pt-4 sm:pt-5 text-white">
                                     <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
                                     <div className="pointer-events-none absolute -bottom-10 right-16 h-24 w-24 rounded-full bg-white/10" />
@@ -713,11 +698,11 @@ const Sale = () => {
                                         <div className="flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-lg ring-4 ring-white/30">
                                             {selectedProduct.image ? (
                                                 <img
-                                                    src={selectedProduct.image.startsWith("http") ? selectedProduct.image : `${IMAGE_BASE_URL}${selectedProduct.image}`}
+                                                    src={selectedProduct.image.startsWith('http') ? selectedProduct.image : `${IMAGE_BASE_URL}${selectedProduct.image}`}
                                                     alt={selectedProduct.name}
                                                     className="h-full w-full object-contain p-1.5"
                                                     onError={(e) => {
-                                                        e.currentTarget.style.display = "none";
+                                                        e.currentTarget.style.display = 'none';
                                                     }}
                                                 />
                                             ) : (
@@ -744,7 +729,7 @@ const Sale = () => {
                                     </div>
                                 </div>
 
-                                {/* Scrollable body */}
+                                {/* Scrollable Body */}
                                 <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 sm:py-5">
                                     {/* Quantity */}
                                     <div>
@@ -794,7 +779,7 @@ const Sale = () => {
                                         </div>
                                     </div>
 
-                                    {/* Variants: 2 columns on very small screens */}
+                                    {/* Variants */}
                                     {Array.isArray(selectedProduct.variants) && selectedProduct.variants.length > 0 && (
                                         <div>
                                             <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -803,7 +788,7 @@ const Sale = () => {
                                             <div className="grid grid-cols-2 min-[400px]:grid-cols-3 gap-2.5">
                                                 {selectedProduct.variants.map((v) => {
                                                     const isSelected = selectedVariant?.id === v.id;
-                                                    const isVariantDisabled = isVariantOutOfStock(v); // 👉 ឆែកស្តុក variant នីមួយៗ
+                                                    const isVariantDisabled = isVariantOutOfStock(v);
 
                                                     return (
                                                         <motion.button
@@ -813,10 +798,10 @@ const Sale = () => {
                                                             onClick={() => !isVariantDisabled && setSelectedVariant(v)}
                                                             className={`relative rounded-2xl border-2 px-2 py-2.5 text-center transition-colors duration-200 ${
                                                                 isVariantDisabled
-                                                                    ? "border-red-200 bg-red-50/60 text-red-400 cursor-not-allowed opacity-60"
+                                                                    ? 'border-red-200 bg-red-50/60 text-red-400 cursor-not-allowed opacity-60'
                                                                     : isSelected
-                                                                    ? "border-emerald-500 bg-emerald-50 text-emerald-800 shadow-md shadow-emerald-600/10 cursor-pointer"
-                                                                    : "border-slate-200 bg-white text-slate-600 hover:border-emerald-200 cursor-pointer"
+                                                                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-md shadow-emerald-600/10 cursor-pointer'
+                                                                    : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-200 cursor-pointer'
                                                             }`}
                                                         >
                                                             {isVariantDisabled && (
@@ -835,7 +820,7 @@ const Sale = () => {
                                         </div>
                                     )}
 
-                                    {/* Sugar: 3 columns on small screens, 6 on larger */}
+                                    {/* Sugar Level */}
                                     <div>
                                         <div className="mb-2 flex items-center justify-between gap-2">
                                             <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -854,14 +839,14 @@ const Sale = () => {
                                                         type="button"
                                                         onClick={() => setSelectedSugar(sugar)}
                                                         className={`relative cursor-pointer rounded-xl py-2.5 text-xs font-semibold transition-colors duration-200 ${
-                                                            isSelected ? "text-white" : "text-slate-500 hover:text-emerald-700"
+                                                            isSelected ? 'text-white' : 'text-slate-500 hover:text-emerald-700'
                                                         }`}
                                                     >
                                                         {isSelected && (
                                                             <motion.span
                                                                 layoutId="sugar-pill"
                                                                 className="absolute inset-0 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 shadow-md shadow-emerald-600/30"
-                                                                transition={{ type: "spring", stiffness: 450, damping: 34 }}
+                                                                transition={{ type: 'spring', stiffness: 450, damping: 34 }}
                                                             />
                                                         )}
                                                         <span className="relative">{sugar}%</span>
@@ -872,7 +857,7 @@ const Sale = () => {
                                     </div>
                                 </div>
 
-                                {/* Footer (respects iPhone safe-area) */}
+                                {/* Footer */}
                                 <div className="flex shrink-0 items-center gap-2 sm:gap-3 border-t border-slate-100 bg-white px-4 sm:px-5 pt-3 sm:pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4">
                                     <button
                                         type="button"
@@ -884,10 +869,10 @@ const Sale = () => {
 
                                     <motion.button
                                         type="button"
-                                        disabled={modalFinalTotal == 0}
+                                        disabled={modalFinalTotal === 0}
                                         onClick={handleConfirmAddToCart}
-                                        whileHover={modalFinalTotal == 0 ? {} : { y: -2 }}
-                                        whileTap={modalFinalTotal == 0 ? {} : { scale: 0.96 }}
+                                        whileHover={modalFinalTotal === 0 ? {} : { y: -2 }}
+                                        whileTap={modalFinalTotal === 0 ? {} : { scale: 0.96 }}
                                         className="flex flex-1 cursor-pointer items-center justify-between rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-600/30 transition-opacity disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
                                     >
                                         <span className="flex items-center gap-2">
