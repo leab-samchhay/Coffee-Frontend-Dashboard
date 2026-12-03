@@ -30,6 +30,7 @@ import OrdersList from './pages/orders/OrdersList.jsx';
 import OrdersForm from './pages/orders/OrdersForm.jsx';
 import OrderDetailList from './pages/orderDetail/OrderDetailList.jsx';
 import OrderDetailForm from './pages/orderDetail/OrderDetailForm.jsx';
+import DashboardAllView from './pages/dashboard/DashboardAllView.jsx';
 
 function App() {
   return (
@@ -40,7 +41,7 @@ function App() {
         {/* Protected Routes - Checks token before allowing access */}
         <Route element={<ProtectedRoute />}>
           <Route element={<MainLayout/>}>
-            <Route path='/dashboard' element={<CategoryList />} />
+            <Route path='/dashboard-view' element={<DashboardAllView />} />
 
             <Route path='/categories' element={<CategoryList/>} />
             <Route path='/categories/create' element={<CategoryForm/>} />

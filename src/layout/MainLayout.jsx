@@ -138,7 +138,7 @@ export const MainLayout = () => {
     };
 
     const items = [
-        { name: "Dashboard", path: "/dashboard", icon: <FiGrid className="text-lg" /> },
+        { name: "Dashboard", path: "/dashboard-view", icon: <FiGrid className="text-lg" /> },
         {
             name: "Sales Management",
             icon: <FiShoppingCart className="text-lg" />,

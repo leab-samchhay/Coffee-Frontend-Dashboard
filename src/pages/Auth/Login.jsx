@@ -20,7 +20,7 @@ const Login = () => {
         if (!sessionToken && reduxToken) {
             dispatch(logout());
         } else if (sessionToken) {
-            navigate('/dashboard', { replace: true });
+            navigate('/dashboard-view', { replace: true });
         }
     }, [sessionToken, reduxToken, navigate, dispatch]);
 
@@ -32,7 +32,7 @@ const Login = () => {
         try {
             const { token, user } = await login(email, password);
             dispatch(loginSuccess({ token, user }));
-            navigate('/dashboard');
+            navigate('/dashboard-view');
         } catch (err) {
             setError(
                 err.response?.data?.message || 

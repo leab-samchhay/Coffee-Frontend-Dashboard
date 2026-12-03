@@ -298,7 +298,7 @@ const PurchaseTransaction = () => {
                                 value={form.sup_id}
                                 onChange={handleInput}
                                 required
-                                className="w-full px-3.5 py-2.5 text-sm text-gray-800 bg-white border border-gray-300 rounded-sm shadow-xs outline-none transition-all duration-200 focus:border-green-500 focus:ring-2 focus:ring-blue-100 hover:border-gray-400 cursor-pointer"
+                                className="w-full px-3.5 py-2 text-sm text-gray-800 bg-white border border-gray-300 rounded-sm shadow-xs outline-none transition-all duration-200 focus:border-green-500 focus:ring-2 focus:ring-blue-100 hover:border-gray-400 cursor-pointer"
                             >
                                 <option value="" disabled>Select Supplier...</option>
                                 {suppliers.map((sup, index) => (
@@ -352,7 +352,7 @@ const PurchaseTransaction = () => {
                                 id="status"
                                 value={form.status}
                                 onChange={handleInput}
-                                className="w-full px-3.5 py-2.5 text-sm text-gray-800 bg-white border border-gray-300 rounded-sm shadow-xs outline-none transition-all duration-200 focus:border-green-500 focus:ring-2 focus:ring-blue-100 hover:border-gray-400 cursor-pointer"
+                                className="w-full px-3.5 py-2 text-sm text-gray-800 bg-white border border-gray-300 rounded-sm shadow-xs outline-none transition-all duration-200 focus:border-green-500 focus:ring-2 focus:ring-blue-100 hover:border-gray-400 cursor-pointer"
                             >
                                 <option value="1">Completed (Active)</option>
                                 <option value="0">Pending (Draft)</option>
